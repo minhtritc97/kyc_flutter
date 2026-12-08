@@ -1,3 +1,15 @@
 # Demo media is served from GitHub via absolute URLs in the README, so it is
 # excluded from the published package to keep the download size small.
 doc/
+
+# A .pubignore replaces .gitignore for publishing, so local build outputs and
+# tool state have to be listed here too.
+build/
+.dart_tool/
+.idea/
+.kilo/
+.vscode/
+*.iml
+.DS_Store
+example/build/
+example/.dart_tool/
