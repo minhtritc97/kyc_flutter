@@ -24,16 +24,28 @@ class DetectionConfig {
   /// customized [KycStrings] to localize or reword the on-screen guidance.
   final KycStrings strings;
 
-  /// Minimum face-distance metric required to capture the *far* face, expressed
-  /// as a fraction (0..1) of the analysis image's shortest side (the face
-  /// bounding-box width). Below this the face is considered too far/small.
-  /// Default *0.28*.
-  final double farThreshold;
+  /// The furthest the face may be for the *far* capture, in centimetres.
+  /// Further than this the user is asked to move closer. Default *63*.
+  ///
+  /// Distances are estimated from the face's size **and the camera's focal
+  /// length**, so the same value means the same distance on every phone — a
+  /// share-of-the-frame threshold does not, because front cameras differ in
+  /// field of view by up to ~1.5×. The estimate assumes an average adult face
+  /// width, so for one person it can be off by ±10–15%, the same on every
+  /// device. The defaults match the share-of-frame thresholds of 0.2.x
+  /// (0.28 / 0.50 of the frame's short side) on a typical modern front camera.
+  final double farMaxDistanceCm;
 
-  /// Minimum face-distance metric required to capture the *near* face (the
-  /// "move closer" step), as a fraction (0..1) of the image's shortest side.
-  /// Default *0.50*.
-  final double nearThreshold;
+  /// The boundary between the two captures, in centimetres: the *far* capture
+  /// needs the face further than this (closer and the user is asked to back
+  /// off), the *near* capture needs it at this distance or closer.
+  /// Default *35.5*.
+  final double nearDistanceCm;
+
+  /// Shows the measured distance and the camera lens the estimate is based on,
+  /// on top of the preview. For tuning [farMaxDistanceCm] / [nearDistanceCm]
+  /// on real devices; leave it off in production. Default *false*.
+  final bool showDebugInfo;
 
   /// How long a valid far face must be held steady before it is captured.
   /// Default *2.5s*.
@@ -53,17 +65,27 @@ class DetectionConfig {
   /// the user saw on screen. Default *true*.
   final bool mirrorFrontCamera;
 
+  /// A light haptic tick whenever a photo is taken. The user is holding still
+  /// and looking at the camera, not the screen, so this is the one signal they
+  /// get that a capture happened. Default *true*.
+  final bool hapticFeedback;
+
   const DetectionConfig({
     this.steps = const [],
     this.maxSecToDetect,
     this.allowAfterMaxSec = false,
     this.captureButtonColor,
     this.strings = const KycStrings(),
-    this.farThreshold = 0.28,
-    this.nearThreshold = 0.50,
+    this.farMaxDistanceCm = 63,
+    this.nearDistanceCm = 35.5,
+    this.showDebugInfo = false,
     this.farStableDuration = const Duration(milliseconds: 2500),
     this.nearStableDuration = const Duration(milliseconds: 2000),
     this.smileThreshold = 0.5,
     this.mirrorFrontCamera = true,
-  });
+    this.hapticFeedback = true,
+  }) : assert(
+         nearDistanceCm > 0 && farMaxDistanceCm > nearDistanceCm,
+         'farMaxDistanceCm must be greater than nearDistanceCm',
+       );
 }

@@ -10,10 +10,13 @@ class FaceDetectionService {
 
   final FaceDetector _detector = FaceDetector(
     options: FaceDetectorOptions(
+      // Only the bounding box, head angles and the eye/smile probabilities
+      // are read. Landmarks and tracking cost time on every frame for nothing
+      // — most on the older phones that are already the slowest.
       enableContours: false,
       enableClassification: true,
-      enableTracking: true,
-      enableLandmarks: true,
+      enableTracking: false,
+      enableLandmarks: false,
       performanceMode: FaceDetectorMode.accurate,
       // Keep this small so faces are detected at a comfortable arm's length,
       // not only when they already fill the frame.
@@ -27,22 +30,27 @@ class FaceDetectionService {
   /// Releases the underlying detector. Safe to call more than once.
   Future<void> dispose() => _detector.close();
 
-  /// A **resolution-independent** distance proxy for [face]: the face bounding
-  /// box width as a fraction (0..1) of the analysis image's shortest side.
-  /// Larger == the face is closer to the camera.
+  /// Average adult face width as ML Kit's bounding box measures it, in cm.
+  /// Only the absolute scale of [estimateDistanceCm] depends on it; whether a
+  /// face passes is decided against thresholds derived with the same value.
+  static const double assumedFaceWidthCm = 15;
+
+  /// Estimated camera-to-face distance in centimetres, or `null` when the face
+  /// or the image has no size.
   ///
-  /// Normalising by the image size means the same threshold works regardless of
-  /// the camera's analysis resolution (which varies per device), so the values
-  /// in [DetectionConfig.farThreshold]/[DetectionConfig.nearThreshold] are
-  /// fractions, not pixels.
-  ///
-  /// The bounding box is measured against the image's shortest side so the
-  /// value is stable whether the analysis frame is portrait or landscape.
-  static double distanceMetric(Face face, Size imageSize) {
-    final double reference = imageSize.shortestSide;
-    if (reference <= 0) return 0;
-    final double faceSize = face.boundingBox.width;
-    return faceSize / reference;
+  /// Pinhole model: a face [assumedFaceWidthCm] wide at distance `d` spans
+  /// `focal * width / d` pixels. The focal length is what makes it the same on
+  /// every phone: a share-of-the-frame measure changes with the lens, so a
+  /// narrow front camera (iPhone XS) reads "too close" at a distance a wide one
+  /// (iPhone 11+) calls fine.
+  static double? estimateDistanceCm(
+    Face face,
+    Size imageSize,
+    CameraLens lens,
+  ) {
+    final double faceWidth = face.boundingBox.width;
+    if (faceWidth <= 0 || imageSize.isEmpty) return null;
+    return assumedFaceWidthCm * lens.focalFor(imageSize) / faceWidth;
   }
 
   /// Whether [face] is looking roughly straight at the camera within [tolerance]

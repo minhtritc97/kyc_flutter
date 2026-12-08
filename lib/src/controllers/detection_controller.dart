@@ -42,6 +42,28 @@ class DetectionController extends ChangeNotifier {
       ? _livenessSteps[_livenessIndex]
       : null;
 
+  /// The lens distances are measured with: the platform's, once [lens] is set,
+  /// otherwise [CameraLens.reference] for the current analysis image.
+  CameraLens get effectiveLens => _lens ?? CameraLens.reference(_imageSize);
+
+  /// The front camera's focal length, set by the screen once the platform has
+  /// answered. Until then (and when it never does) distances use the
+  /// reference lens, i.e. the share-of-frame behaviour of 0.2.x.
+  CameraLens? get lens => _lens;
+  set lens(CameraLens? value) {
+    if (value == _lens) return;
+    _lens = value;
+    _notify();
+  }
+
+  /// The size of the latest analysis image (zero before the first frame).
+  Size get imageSize => _imageSize;
+
+  /// How much to scale the on-screen oval so that "the face fills the oval"
+  /// still means "the face is at the expected distance": a narrow lens shows
+  /// the face larger at the same distance, so its oval grows with it.
+  double get ovalScale => effectiveLens.magnificationFor(_imageSize);
+
   /// Overall progress across the whole flow (0..1), for a top progress bar.
   double get overallProgress {
     final int total = 2 + _livenessSteps.length; // far + near + liveness steps
@@ -69,6 +91,8 @@ class DetectionController extends ChangeNotifier {
   int _livenessIndex = 0;
   bool _didCloseEyes = false;
   Size _imageSize = Size.zero;
+  CameraLens? _lens;
+  bool _disposed = false;
 
   //* MARK: - Lifecycle
   //? =========================================================
@@ -77,11 +101,24 @@ class DetectionController extends ChangeNotifier {
     if (_phase != FacePhase.initializing) return;
     _phase = FacePhase.positioningFar;
     _startTimeout();
-    notifyListeners();
+    _notify();
+  }
+
+  /// Jumps straight to the near phase, as if the far photo had been taken.
+  @visibleForTesting
+  void debugEnterNearPhase() {
+    _phase = FacePhase.moveCloser;
+  }
+
+  /// A capture awaits the camera for up to 5 s, and the screen can close in
+  /// the meantime: notifying a disposed [ChangeNotifier] throws.
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _ticker.cancel();
     _timeout?.cancel();
     super.dispose();
@@ -110,7 +147,7 @@ class DetectionController extends ChangeNotifier {
         _handleLiveness(faces);
         break;
     }
-    notifyListeners();
+    _notify();
   }
 
   /// Drives the far and near capture phases, which share the same shape:
@@ -141,31 +178,47 @@ class DetectionController extends ChangeNotifier {
       return const FaceValidationResult.invalid(FaceIssue.multipleFaces);
     }
     final Face face = faces.first;
-    final double metric = FaceDetectionService.distanceMetric(face, _imageSize);
+    final double? distance = FaceDetectionService.estimateDistanceCm(
+      face,
+      _imageSize,
+      effectiveLens,
+    );
+    if (distance == null) {
+      return const FaceValidationResult.invalid(FaceIssue.noFace);
+    }
 
     if (!FaceDetectionService.isStraight(face, tolerance: isNear ? 22 : 18)) {
       return FaceValidationResult.invalid(
         FaceIssue.notStraight,
-        metric: metric,
+        distanceCm: distance,
       );
     }
 
     if (isNear) {
-      if (metric < config.nearThreshold) {
-        return FaceValidationResult.invalid(FaceIssue.tooFar, metric: metric);
+      if (distance > config.nearDistanceCm) {
+        return FaceValidationResult.invalid(
+          FaceIssue.tooFar,
+          distanceCm: distance,
+        );
       }
-      return FaceValidationResult.valid(metric);
+      return FaceValidationResult.valid(distance);
     }
 
     // Far phase: face must be clearly present but not already too close, so the
     // "move closer" gesture into the near phase is meaningful.
-    if (metric < config.farThreshold) {
-      return FaceValidationResult.invalid(FaceIssue.tooFar, metric: metric);
+    if (distance > config.farMaxDistanceCm) {
+      return FaceValidationResult.invalid(
+        FaceIssue.tooFar,
+        distanceCm: distance,
+      );
     }
-    if (metric >= config.nearThreshold) {
-      return FaceValidationResult.invalid(FaceIssue.tooClose, metric: metric);
+    if (distance <= config.nearDistanceCm) {
+      return FaceValidationResult.invalid(
+        FaceIssue.tooClose,
+        distanceCm: distance,
+      );
     }
-    return FaceValidationResult.valid(metric);
+    return FaceValidationResult.valid(distance);
   }
 
   //* MARK: - Ticker (smooth ring + capture trigger)
@@ -180,10 +233,10 @@ class DetectionController extends ChangeNotifier {
         return;
       }
       // Drive the capture ring smoothly at the ticker rate.
-      notifyListeners();
+      _notify();
     } else if (_stabilityProgress != 0) {
       _stabilityProgress = 0;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -194,7 +247,7 @@ class DetectionController extends ChangeNotifier {
     _busy = true;
     _stable.reset();
     _stabilityProgress = 1;
-    notifyListeners();
+    _notify();
 
     final String? path = await capture.takePhoto();
     _addCapture(
@@ -202,6 +255,7 @@ class DetectionController extends ChangeNotifier {
       type: isNear ? KycCaptureType.near : KycCaptureType.far,
       auto: true,
     );
+    if (_finished) return;
 
     _stabilityProgress = 0;
     _stable.reset();
@@ -213,7 +267,7 @@ class DetectionController extends ChangeNotifier {
       _advanceAfterNear();
     }
     _busy = false;
-    notifyListeners();
+    _notify();
   }
 
   void _advanceAfterNear() {
@@ -236,7 +290,7 @@ class DetectionController extends ChangeNotifier {
       return;
     }
     final Face face = faces.first;
-    _validation = const FaceValidationResult.valid(0);
+    _validation = const FaceValidationResult.valid();
     final KycStep step = _livenessSteps[_livenessIndex];
 
     switch (step) {
@@ -286,7 +340,7 @@ class DetectionController extends ChangeNotifier {
   Future<void> _completeLivenessStep() async {
     if (_busy || _finished) return;
     _busy = true;
-    notifyListeners();
+    _notify();
 
     final String? path = await capture.takePhoto();
     _addCapture(
@@ -295,6 +349,7 @@ class DetectionController extends ChangeNotifier {
       auto: true,
       step: _livenessSteps[_livenessIndex],
     );
+    if (_finished) return;
     _didCloseEyes = false;
     _livenessIndex++;
 
@@ -303,7 +358,7 @@ class DetectionController extends ChangeNotifier {
       _finish(KycStatus.success);
     } else {
       _busy = false;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -316,7 +371,7 @@ class DetectionController extends ChangeNotifier {
       if (_finished) return;
       if (config.allowAfterMaxSec) {
         _manualCaptureVisible = true;
-        notifyListeners();
+        _notify();
       } else {
         _finish(KycStatus.timeout);
       }
@@ -327,7 +382,7 @@ class DetectionController extends ChangeNotifier {
   Future<void> manualCapture() async {
     if (_busy || _finished) return;
     _busy = true;
-    notifyListeners();
+    _notify();
     final String? path = await capture.takePhoto();
     _addCapture(path, type: KycCaptureType.manual, auto: false);
     _busy = false;
@@ -344,8 +399,15 @@ class DetectionController extends ChangeNotifier {
     required bool auto,
     KycStep? step,
   }) {
+    if (_finished) {
+      // The photo landed after the flow ended (closed or timed out while the
+      // camera was still saving it): nobody will receive it.
+      if (path != null && path.isNotEmpty) File(path).delete().ignore();
+      return;
+    }
     _completedCaptures++;
     if (path != null && path.isNotEmpty) {
+      if (config.hapticFeedback) HapticFeedback.lightImpact();
       _captured.add(
         CapturedImage(
           imgPath: path,
@@ -357,12 +419,24 @@ class DetectionController extends ChangeNotifier {
     }
   }
 
+  /// Deletes every photo taken so far. For flows that end without handing the
+  /// photos to the caller (closed, swiped back): they sit in the temp
+  /// directory, which the OS only clears when it runs short of space.
+  void discardCaptures() {
+    if (_finished) return;
+    _finished = true;
+    for (final CapturedImage image in _captured) {
+      File(image.imgPath).delete().ignore();
+    }
+    _captured.clear();
+  }
+
   void _finish(KycStatus status) {
     if (_finished) return;
     _finished = true;
     _phase = FacePhase.completed;
     _timeout?.cancel();
-    notifyListeners();
+    _notify();
     onFinished(KycResult(status: status, images: List.unmodifiable(_captured)));
   }
 }

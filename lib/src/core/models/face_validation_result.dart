@@ -28,27 +28,25 @@ class FaceValidationResult {
   /// The dominant reason the face is not acceptable ([FaceIssue.none] if valid).
   final FaceIssue issue;
 
-  /// A distance proxy (larger == closer) derived from facial landmark spread.
-  final double metric;
+  /// The estimated camera-to-face distance in cm, when it was measured.
+  final double? distanceCm;
 
   const FaceValidationResult({
     required this.isValid,
     required this.issue,
-    required this.metric,
+    this.distanceCm,
   });
 
   /// A convenience result for a valid face.
-  const FaceValidationResult.valid(this.metric)
-      : isValid = true,
-        issue = FaceIssue.none;
+  const FaceValidationResult.valid([this.distanceCm])
+    : isValid = true,
+      issue = FaceIssue.none;
 
   /// A convenience result for an invalid face carrying the blocking [issue].
-  const FaceValidationResult.invalid(
-    this.issue, {
-    this.metric = 0,
-  }) : isValid = false;
+  const FaceValidationResult.invalid(this.issue, {this.distanceCm})
+    : isValid = false;
 
   @override
   String toString() =>
-      'FaceValidationResult(isValid: $isValid, issue: $issue, metric: ${metric.toStringAsFixed(1)})';
+      'FaceValidationResult(isValid: $isValid, issue: $issue, distanceCm: ${distanceCm?.toStringAsFixed(1)})';
 }

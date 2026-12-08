@@ -1,3 +1,40 @@
+## 0.3.0
+
+* **Breaking:** `DetectionConfig.farThreshold` / `nearThreshold` (share of the
+  frame) are replaced by `farMaxDistanceCm` / `nearDistanceCm` (estimated
+  distance). The distance comes from the face size **and the front camera's
+  focal length**, so it means the same on every phone. Before, a narrow front
+  camera — e.g. iPhone XS / XS Max, ~1.4× narrower than iPhone 11 and later —
+  showed the face larger at the same distance and asked users to hold the
+  phone much further away. The defaults (`63` / `35.5` cm) match the old
+  `0.28` / `0.50` on a typical modern front camera.
+* The package now has a small native side (iOS: `AVCaptureDeviceFormat`
+  field of view; Android: `LENS_INTRINSIC_CALIBRATION`, falling back to focal
+  length over physical sensor size). It is plain Swift / Java, no new
+  dependencies. When the platform reports nothing usable the flow falls back to
+  a reference lens, i.e. the 0.2.x behaviour.
+* The face oval scales with the lens, so "fill the oval" still means "stand at
+  the right distance" on narrow cameras.
+* Added `DetectionConfig.showDebugInfo` to overlay the measured distance and
+  lens while tuning on devices.
+* Added `DetectionConfig.hapticFeedback` (default `true`): a light tick each
+  time a photo is taken, the one signal a user looking at the camera gets.
+* Added `KycStrings.close`, the close button's tooltip / accessibility label.
+* Fixed: photos already taken were left in the temp directory when the user
+  closed the screen or swiped back; they are now deleted. A photo the camera
+  delivers after the flow ended is deleted too.
+* Fixed: closing the screen while a photo was being saved could notify a
+  disposed controller, and a finish and a close tap in the same frame could
+  pop twice (closing the caller's route).
+* Fixed: the face detector was closed in `deactivate`, so a screen that got
+  re-inserted (route moved, GlobalKey reparented) failed every frame after.
+* The oval never takes more than 58% of the screen height, so on short
+  screens it no longer runs into the hint text and the progress bar.
+* Face detection no longer computes landmarks or tracking, which nothing
+  read — less work per frame, most noticeable on older phones.
+* The hold-steady timer uses a monotonic clock, so a wall-clock change
+  mid-hold can no longer fire or stall a capture.
+
 ## 0.2.3
 
 * Added `DetectionConfig.mirrorFrontCamera` (default `true`). It is applied to

@@ -13,6 +13,7 @@ class BankingFaceOverlay extends StatelessWidget {
     required this.stabilityProgress,
     required this.overallProgress,
     required this.currentLivenessStep,
+    this.ovalScale = 1,
   });
 
   final KycStrings strings;
@@ -23,13 +24,19 @@ class BankingFaceOverlay extends StatelessWidget {
   final double overallProgress;
   final KycStep? currentLivenessStep;
 
+  /// Lens magnification applied to the oval, see [FaceOverlayLayout.ovalRect].
+  final double ovalScale;
+
   static const Color _validColor = Color(0xFF34D399);
   static const Color _waitingColor = Colors.white;
 
   @override
   Widget build(BuildContext context) {
     final Color accent = isValid ? _validColor : _waitingColor;
-    final Rect oval = FaceOverlayLayout.ovalRect(MediaQuery.sizeOf(context));
+    final Rect oval = FaceOverlayLayout.ovalRect(
+      MediaQuery.sizeOf(context),
+      scale: ovalScale,
+    );
 
     return Stack(
       fit: StackFit.expand,
@@ -39,6 +46,7 @@ class BankingFaceOverlay extends StatelessWidget {
           painter: _OvalOverlayPainter(
             accent: accent,
             progress: stabilityProgress,
+            scale: ovalScale,
           ),
         ),
         // Bottom overall progress bar — indeterminate while the camera is
@@ -158,14 +166,19 @@ class BankingFaceOverlay extends StatelessWidget {
 /// Paints the dark scrim with an oval hole, the oval border and the capture
 /// progress ring around it.
 class _OvalOverlayPainter extends CustomPainter {
-  _OvalOverlayPainter({required this.accent, required this.progress});
+  _OvalOverlayPainter({
+    required this.accent,
+    required this.progress,
+    required this.scale,
+  });
 
   final Color accent;
   final double progress;
+  final double scale;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Rect oval = FaceOverlayLayout.ovalRect(size);
+    final Rect oval = FaceOverlayLayout.ovalRect(size, scale: scale);
 
     // Scrim with the oval punched out.
     final Path scrim = Path.combine(
@@ -205,7 +218,9 @@ class _OvalOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_OvalOverlayPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.accent != accent;
+      oldDelegate.progress != progress ||
+      oldDelegate.accent != accent ||
+      oldDelegate.scale != scale;
 }
 
 /// A slim rounded progress bar shown near the bottom of the screen.

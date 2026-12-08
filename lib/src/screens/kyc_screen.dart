@@ -41,9 +41,20 @@ class _KycViewState extends State<KycView> {
   //? =========================================================
   final FaceDetectionService _faceService = FaceDetectionService();
   final CaptureController _captureController = CaptureController();
+  final CameraLensService _lensService = const CameraLensService();
   late final DetectionController _controller;
 
   bool _isAnalysing = false;
+
+  /// Set once this screen has popped itself, so a finish and a close tap
+  /// landing in the same frame cannot pop twice (the second pop would close
+  /// the caller's route).
+  bool _popped = false;
+
+  /// Whether the lens lookup has been started. It runs once, on the first
+  /// analysis frame: only then is the session streaming, so the device reports
+  /// the format actually in use.
+  bool _lensRequested = false;
 
   //* MARK: - Life Cycle Methods
   //? =========================================================
@@ -58,13 +69,15 @@ class _KycViewState extends State<KycView> {
   }
 
   @override
-  void deactivate() {
-    _faceService.dispose();
-    super.deactivate();
-  }
-
-  @override
   void dispose() {
+    // Closed here, not in `deactivate`: a widget can be deactivated and then
+    // re-inserted (a route moved, a GlobalKey reparented), and a closed
+    // detector fails every frame after that.
+    _faceService.dispose();
+    // Left without a result (system back, swipe-back, a pushed route
+    // replacing this one): the photos already taken are not handed to anyone,
+    // so they must not be left behind in the temp directory.
+    if (!_popped) _controller.discardCaptures();
     _controller.dispose();
     super.dispose();
   }
@@ -74,6 +87,7 @@ class _KycViewState extends State<KycView> {
   Future<void> _processCameraImage(AnalysisImage img) async {
     if (_isAnalysing || _controller.phase == FacePhase.completed) return;
     _isAnalysing = true;
+    _requestLens();
     try {
       final InputImage inputImage = img.toInputImage();
       final List<Face> faces = await _faceService.detect(inputImage);
@@ -85,15 +99,26 @@ class _KycViewState extends State<KycView> {
     }
   }
 
+  void _requestLens() {
+    if (_lensRequested) return;
+    _lensRequested = true;
+    _lensService.frontCameraLens().then((CameraLens? lens) {
+      if (mounted && lens != null) _controller.lens = lens;
+    });
+  }
+
   //* MARK: - Flow Result
   //? =========================================================
   void _onFinished(KycResult result) {
-    if (!mounted) return;
+    if (!mounted || _popped) return;
+    _popped = true;
     Navigator.of(context).pop(result);
   }
 
   void _cancel() {
-    if (!mounted) return;
+    if (!mounted || _popped) return;
+    _popped = true;
+    _controller.discardCaptures();
     Navigator.of(context).pop(const KycResult(status: KycStatus.cancelled));
   }
 
@@ -115,8 +140,10 @@ class _KycViewState extends State<KycView> {
             stabilityProgress: _controller.stabilityProgress,
             overallProgress: _controller.overallProgress,
             currentLivenessStep: _controller.currentLivenessStep,
+            ovalScale: _controller.ovalScale,
           ),
         ),
+        if (widget.config.showDebugInfo) _buildDebugInfo(),
         _buildManualCapture(),
         _buildCloseButton(),
       ],
@@ -145,9 +172,9 @@ class _KycViewState extends State<KycView> {
       builder: (state, preview) {
         _captureController.attach(state);
         // Kick off the flow once the preview is live.
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _controller.start(),
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _controller.start();
+        });
         return const SizedBox.shrink();
       },
       saveConfig: SaveConfig.photo(
@@ -164,6 +191,51 @@ class _KycViewState extends State<KycView> {
             Sensor.position(SensorPosition.front),
           );
         },
+      ),
+    );
+  }
+
+  /// Measured distance and lens, for tuning thresholds on real devices.
+  Widget _buildDebugInfo() {
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12, top: 12),
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final CameraLens lens = _controller.effectiveLens;
+              final Size image = _controller.imageSize;
+              final double? distance = _controller.validation.distanceCm;
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    [
+                      'distance: ${distance?.toStringAsFixed(1) ?? '–'} cm',
+                      'lens: ${lens.source.name}',
+                      'FOV (long side): '
+                          '${lens.longSideFovDegrees.toStringAsFixed(1)}°',
+                      'focal: ${lens.focalFor(image).toStringAsFixed(0)} px '
+                          'of ${image.width.toInt()}×${image.height.toInt()}',
+                      'oval scale: ${_controller.ovalScale.toStringAsFixed(2)}',
+                    ].join('\n'),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -204,6 +276,7 @@ class _KycViewState extends State<KycView> {
             backgroundColor: Colors.black54,
             child: IconButton(
               onPressed: _cancel,
+              tooltip: widget.config.strings.close,
               icon: const Icon(
                 Icons.close_rounded,
                 size: 20,

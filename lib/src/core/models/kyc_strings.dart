@@ -22,6 +22,9 @@ class KycStrings {
   /// Shown once the whole flow is finished.
   final String completed;
 
+  /// Accessibility label (and tooltip) of the close button.
+  final String close;
+
   /// Shown when more than one face is visible.
   final String multipleFaces;
 
@@ -53,6 +56,7 @@ class KycStrings {
     this.moveCloserHint = 'Bring the phone closer to your face',
     this.holdStill = 'Hold still for a moment',
     this.completed = 'Done',
+    this.close = 'Close',
     this.multipleFaces = 'Keep only one face in the frame',
     this.lookStraight = 'Look straight at the camera',
     this.tooFar = 'Move your face a bit closer',

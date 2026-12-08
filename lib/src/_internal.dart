@@ -14,7 +14,9 @@ export 'dart:math';
 // Third-party dependencies
 export 'package:camerawesome/camerawesome_plugin.dart';
 export 'package:camerawesome/pigeon.dart';
+export 'package:flutter/foundation.dart';
 export 'package:flutter/material.dart';
+export 'package:flutter/services.dart';
 export 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 export 'package:path_provider/path_provider.dart';
 
@@ -36,6 +38,7 @@ export 'core/helpers/face_overlay_layout.dart';
 export 'core/helpers/utils.dart';
 
 // Models
+export 'core/models/camera_lens.dart';
 export 'core/models/captured_image.dart';
 export 'core/models/detection_config.dart';
 export 'core/models/face_validation_result.dart';
@@ -43,6 +46,7 @@ export 'core/models/kyc_result.dart';
 export 'core/models/kyc_strings.dart';
 
 // Services
+export 'core/services/camera_lens_service.dart';
 export 'core/services/face_detection_service.dart';
 
 // Screens

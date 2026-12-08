@@ -10,34 +10,31 @@ class StableFaceController {
   /// How long the face must stay valid before [isComplete] becomes true.
   Duration requiredDuration;
 
-  DateTime? _stableSince;
+  /// Monotonic: a wall clock can jump (time sync, the user changing the
+  /// time), and a jump mid-hold would fire or stall the capture.
+  final Stopwatch _hold = Stopwatch();
 
   /// Feeds the latest validity signal. A `true` starts (or continues) the hold;
   /// a `false` cancels it immediately.
   void update(bool isValid) {
-    if (isValid) {
-      _stableSince ??= DateTime.now();
-    } else {
-      _stableSince = null;
+    if (!isValid) {
+      reset();
+    } else if (!_hold.isRunning) {
+      _hold.start();
     }
   }
 
   /// Cancels any in-progress hold.
-  void reset() => _stableSince = null;
+  void reset() => _hold
+    ..stop()
+    ..reset();
 
   /// Current hold progress in the range 0..1.
   double get progress {
-    final DateTime? since = _stableSince;
-    if (since == null) return 0;
-    final int elapsed = DateTime.now().difference(since).inMilliseconds;
+    if (!_hold.isRunning) return 0;
     final int required = requiredDuration.inMilliseconds;
     if (required <= 0) return 1;
-    final double value = elapsed / required;
-    return value < 0
-        ? 0
-        : value > 1
-            ? 1
-            : value;
+    return (_hold.elapsedMilliseconds / required).clamp(0.0, 1.0);
   }
 
   /// Whether the face has been held valid for [requiredDuration].

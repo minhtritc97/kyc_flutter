@@ -16,6 +16,10 @@ images.
 - Optional liveness challenges: **blink, smile, turn left, turn right**.
 - Fully customizable on-screen text (`KycStrings`) — English by default.
 - Structured `KycResult` output with images tagged by step.
+- **Distance that means the same on every phone**: the face distance is
+  estimated from the front camera's focal length (read natively on iOS and
+  Android), not from the share of the frame the face fills — front cameras
+  differ in field of view by up to ~1.5×.
 
 ## Getting started
 
@@ -23,7 +27,7 @@ Add the dependency:
 
 ```yaml
 dependencies:
-  kyc_flutter: ^0.2.3
+  kyc_flutter: ^0.3.0
 ```
 
 ### Permissions
@@ -78,7 +82,9 @@ switch (result.status) {
 | `allowAfterMaxSec` | `false` | Show a manual capture button after the timeout. |
 | `captureButtonColor` | theme | Color of the manual capture button. |
 | `strings` | English | All on-screen text — see `KycStrings`. |
-| `farThreshold` / `nearThreshold` | `0.28` / `0.50` | Face-distance thresholds (fraction of frame). |
+| `farMaxDistanceCm` / `nearDistanceCm` | `63` / `35.5` | Estimated face distance (cm): the far capture needs it between the two, the near capture at `nearDistanceCm` or closer. |
+| `showDebugInfo` | `false` | Overlay the measured distance and lens, for tuning on real devices. |
+| `hapticFeedback` | `true` | A light haptic tick each time a photo is taken. |
 | `farStableDuration` / `nearStableDuration` | `2.5s` / `2s` | Hold-steady time before capture. |
 | `smileThreshold` | `0.5` | Min smiling probability (0..1) for the smile step. |
 | `mirrorFrontCamera` | `true` | Mirror the front camera (selfie-style). Applies to both the preview and the saved photos, so captures match what the user saw. |
