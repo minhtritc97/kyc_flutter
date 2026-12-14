@@ -85,6 +85,7 @@ switch (result.status) {
 | `farMaxDistanceCm` / `nearDistanceCm` | `63` / `35.5` | Estimated face distance (cm): the far capture needs it between the two, the near capture at `nearDistanceCm` or closer. |
 | `showDebugInfo` | `false` | Overlay the measured distance and lens, for tuning on real devices. |
 | `hapticFeedback` | `true` | A light haptic tick each time a photo is taken. |
+| `verifyCapturedPhotos` | `true` | Check each automatic photo after it is saved (eyes open and straight, still smiling, still turned) and retake it silently, up to 3 shots, when it misses. If none passes, the best is kept and the flow goes on. |
 | `farStableDuration` / `nearStableDuration` | `2.5s` / `2s` | Hold-steady time before capture. |
 | `smileThreshold` | `0.5` | Min smiling probability (0..1) for the smile step. |
 | `mirrorFrontCamera` | `true` | Mirror the front camera (selfie-style). Applies to both the preview and the saved photos, so captures match what the user saw. |

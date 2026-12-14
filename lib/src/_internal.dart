@@ -35,6 +35,7 @@ export 'core/extensions/ml_kit_extension.dart';
 
 // Helpers
 export 'core/helpers/face_overlay_layout.dart';
+export 'core/helpers/photo_check.dart';
 export 'core/helpers/utils.dart';
 
 // Models
@@ -48,6 +49,7 @@ export 'core/models/kyc_strings.dart';
 // Services
 export 'core/services/camera_lens_service.dart';
 export 'core/services/face_detection_service.dart';
+export 'core/services/photo_verifier.dart';
 
 // Screens
 export 'screens/components/banking_face_overlay.dart';

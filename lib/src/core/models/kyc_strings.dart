@@ -40,6 +40,10 @@ class KycStrings {
   /// Liveness prompt: blink.
   final String blink;
 
+  /// Subtitle shown once a blink is seen, until its photo is taken: the photo
+  /// is only taken with the eyes open.
+  final String keepEyesOpen;
+
   /// Liveness prompt: smile.
   final String smile;
 
@@ -62,6 +66,7 @@ class KycStrings {
     this.tooFar = 'Move your face a bit closer',
     this.tooClose = 'Move a little further away',
     this.blink = 'Please blink',
+    this.keepEyesOpen = 'Now keep your eyes open',
     this.smile = 'Please smile',
     this.turnLeft = 'Please turn your head left',
     this.turnRight = 'Please turn your head right',

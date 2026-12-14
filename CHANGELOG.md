@@ -1,3 +1,24 @@
+## Unreleased
+
+* Photos are checked after they are saved, and retaken when they miss. The
+  shutter fires a few hundred ms after the frame that decided it — long enough
+  for a blink — so a user who blinks a lot could end up with closed eyes in
+  the far, near or blink photo, or a smile / head turn could be over by the
+  time the photo was taken. Each automatic photo now runs through face
+  detection and is retaken (up to 3 shots, ~150 ms apart) when it does not
+  show eyes open and looking straight (far, near, blink), a smile (smile), or
+  a turned head (turns). The user redoes nothing; when no shot passes, the
+  best one is kept and the flow goes on. Rejected shots are deleted. Turn it
+  off with `DetectionConfig.verifyCapturedPhotos: false`.
+* The blink step no longer shoots on the first open frame after a blink: the
+  eyes must stay open (and the face straight) for 350 ms, so a user who
+  blinks repeatedly is photographed between blinks. An eye state ML Kit could
+  not read no longer counts as open.
+* New subtitles: `KycStrings.keepEyesOpen` once a blink is seen, and
+  `holdStill` while a smile / turn photo is taken.
+* Face detection on preview frames pauses while a photo is taken and checked,
+  leaving the CPU to the capture.
+
 ## 0.3.0
 
 * **Breaking:** `DetectionConfig.farThreshold` / `nearThreshold` (share of the

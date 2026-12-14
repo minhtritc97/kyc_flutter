@@ -13,6 +13,8 @@ class BankingFaceOverlay extends StatelessWidget {
     required this.stabilityProgress,
     required this.overallProgress,
     required this.currentLivenessStep,
+    this.isCapturing = false,
+    this.awaitingEyesOpen = false,
     this.ovalScale = 1,
   });
 
@@ -23,6 +25,12 @@ class BankingFaceOverlay extends StatelessWidget {
   final double stabilityProgress;
   final double overallProgress;
   final KycStep? currentLivenessStep;
+
+  /// A photo is being taken (and checked).
+  final bool isCapturing;
+
+  /// The blink step saw the eyes close and waits for them to stay open.
+  final bool awaitingEyesOpen;
 
   /// Lens magnification applied to the oval, see [FaceOverlayLayout.ovalRect].
   final double ovalScale;
@@ -120,6 +128,11 @@ class BankingFaceOverlay extends StatelessWidget {
         return strings.holdStill;
       case FacePhase.moveCloser:
         return issue == FaceIssue.tooFar ? strings.moveCloserHint : null;
+      case FacePhase.liveness:
+        // A smile or a head turn the user lets go of too early is missing
+        // from the photo: ask them to hold it until the shot is taken.
+        if (awaitingEyesOpen) return strings.keepEyesOpen;
+        return isCapturing ? strings.holdStill : null;
       default:
         return null;
     }

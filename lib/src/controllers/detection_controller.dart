@@ -13,6 +13,7 @@ class DetectionController extends ChangeNotifier {
     required this.config,
     required this.capture,
     required this.onFinished,
+    this.verifier,
   }) {
     _livenessSteps = List.of(config.steps);
     _stable = StableFaceController(requiredDuration: config.farStableDuration);
@@ -23,6 +24,11 @@ class DetectionController extends ChangeNotifier {
 
   final DetectionConfig config;
   final CaptureController capture;
+
+  /// Checks each automatic photo after it is saved (see
+  /// [DetectionConfig.verifyCapturedPhotos]). Without one, photos are handed
+  /// over unchecked.
+  final PhotoVerifier? verifier;
 
   /// Called once when the flow ends, with the final [KycResult] (outcome status
   /// plus every captured image, each tagged with its capture type/step).
@@ -35,6 +41,11 @@ class DetectionController extends ChangeNotifier {
   double get stabilityProgress => _stabilityProgress;
   bool get manualCaptureVisible => _manualCaptureVisible;
   bool get isCapturing => _busy;
+
+  /// Whether the blink step has seen the eyes close and is now waiting for
+  /// them to stay open before (and while) it takes its photo.
+  bool get awaitingEyesOpen =>
+      currentLivenessStep == KycStep.blink && _didCloseEyes;
 
   /// The liveness step currently being asked of the user, if in that phase.
   KycStep? get currentLivenessStep =>
@@ -90,6 +101,22 @@ class DetectionController extends ChangeNotifier {
   late final List<KycStep> _livenessSteps;
   int _livenessIndex = 0;
   bool _didCloseEyes = false;
+
+  /// After a blink, how long the eyes must stay open before the photo is
+  /// taken. A user who blinks again and again only gets photographed in a
+  /// gap between blinks, not on the first open frame after one.
+  static const Duration eyesOpenHoldDuration = Duration(milliseconds: 350);
+  final StableFaceController _eyesOpenHold = StableFaceController(
+    requiredDuration: eyesOpenHoldDuration,
+  );
+
+  /// Shots per automatic capture when [verifier] rejects them, the first one
+  /// included.
+  static const int maxPhotoAttempts = 3;
+
+  /// Pause before a retake: about a blink, so a retake after closed eyes does
+  /// not land in the same blink.
+  static const Duration retakeDelay = Duration(milliseconds: 150);
   Size _imageSize = Size.zero;
   CameraLens? _lens;
   bool _disposed = false;
@@ -109,6 +136,10 @@ class DetectionController extends ChangeNotifier {
   void debugEnterNearPhase() {
     _phase = FacePhase.moveCloser;
   }
+
+  /// Jumps straight to the liveness steps, as if the near photo had been taken.
+  @visibleForTesting
+  void debugEnterLiveness() => _advanceAfterNear();
 
   /// A capture awaits the camera for up to 5 s, and the screen can close in
   /// the meantime: notifying a disposed [ChangeNotifier] throws.
@@ -249,7 +280,7 @@ class DetectionController extends ChangeNotifier {
     _stabilityProgress = 1;
     _notify();
 
-    final String? path = await capture.takePhoto();
+    final String? path = await _takeCheckedPhoto(PhotoExpectation.eyesOpen);
     _addCapture(
       path,
       type: isNear ? KycCaptureType.near : KycCaptureType.far,
@@ -277,6 +308,7 @@ class DetectionController extends ChangeNotifier {
       _phase = FacePhase.liveness;
       _livenessIndex = 0;
       _didCloseEyes = false;
+      _eyesOpenHold.reset();
     }
   }
 
@@ -287,6 +319,7 @@ class DetectionController extends ChangeNotifier {
       _validation = FaceValidationResult.invalid(
         faces.isEmpty ? FaceIssue.noFace : FaceIssue.multipleFaces,
       );
+      _eyesOpenHold.reset();
       return;
     }
     final Face face = faces.first;
@@ -312,19 +345,29 @@ class DetectionController extends ChangeNotifier {
     }
   }
 
+  /// A blink is both eyes closing, then both staying open, looking straight,
+  /// for [eyesOpenHoldDuration]. Completion is only checked on a fresh frame,
+  /// so the eyes are known open just before the shutter fires.
   void _detectBlink(Face face) {
     const double closed = 0.25;
-    const double open = 0.75;
-    final double left = face.leftEyeOpenProbability ?? 1.0;
-    final double right = face.rightEyeOpenProbability ?? 1.0;
-    if (!_didCloseEyes) {
-      if (left < closed && right < closed) {
-        _didCloseEyes = true;
-      }
-    } else if (left > open && right > open) {
-      _didCloseEyes = false;
-      _completeLivenessStep();
+    const double open = 0.8;
+    final double? left = face.leftEyeOpenProbability;
+    final double? right = face.rightEyeOpenProbability;
+    if (left == null || right == null) {
+      // Unknown is neither closed nor open: wait for a frame that says.
+      _eyesOpenHold.reset();
+      return;
     }
+    if (!_didCloseEyes) {
+      if (left < closed && right < closed) _didCloseEyes = true;
+      return;
+    }
+    _eyesOpenHold.update(
+      left > open &&
+          right > open &&
+          FaceDetectionService.isStraight(face, tolerance: 16),
+    );
+    if (_eyesOpenHold.isComplete) _completeLivenessStep();
   }
 
   void _detectTurn(Face face, {required bool toLeft}) {
@@ -342,15 +385,14 @@ class DetectionController extends ChangeNotifier {
     _busy = true;
     _notify();
 
-    final String? path = await capture.takePhoto();
-    _addCapture(
-      path,
-      type: KycCaptureType.liveness,
-      auto: true,
-      step: _livenessSteps[_livenessIndex],
+    final KycStep step = _livenessSteps[_livenessIndex];
+    final String? path = await _takeCheckedPhoto(
+      PhotoExpectation.forStep(step),
     );
+    _addCapture(path, type: KycCaptureType.liveness, auto: true, step: step);
     if (_finished) return;
     _didCloseEyes = false;
+    _eyesOpenHold.reset();
     _livenessIndex++;
 
     if (_livenessIndex >= _livenessSteps.length) {
@@ -360,6 +402,68 @@ class DetectionController extends ChangeNotifier {
       _busy = false;
       _notify();
     }
+  }
+
+  //* MARK: - Photo Check
+  //? =========================================================
+  /// Takes the photo of an automatic capture and, with a [verifier], checks it
+  /// shows [expectation]; a photo that does not is retaken, without the user
+  /// redoing anything, up to [maxPhotoAttempts] shots in all.
+  ///
+  /// Never blocks the flow: when no shot passes, the best one is kept, and
+  /// when the check itself fails, the shot is kept as is. Only a camera
+  /// failure (`null`) ends the retakes early, since retrying it would wait
+  /// out the camera's timeout again. Every shot not returned is deleted.
+  Future<String?> _takeCheckedPhoto(PhotoExpectation expectation) async {
+    final PhotoVerifier? verifier = config.verifyCapturedPhotos
+        ? this.verifier
+        : null;
+    if (verifier == null) return capture.takePhoto();
+
+    String? best;
+    double bestScore = -1;
+    for (int attempt = 1; attempt <= maxPhotoAttempts; attempt++) {
+      if (attempt > 1) await Future<void>.delayed(retakeDelay);
+      if (_finished) break;
+
+      final String? path = await capture.takePhoto();
+      if (path == null || path.isEmpty) break;
+      // Closed meanwhile: hand it back for [_addCapture] to delete.
+      if (_finished) {
+        _deletePhoto(best);
+        return path;
+      }
+
+      final PhotoCheck check;
+      try {
+        check = PhotoCheck.evaluate(
+          await verifier.detect(path),
+          expectation,
+          smileThreshold: config.smileThreshold,
+        );
+      } catch (error) {
+        debugPrint('Photo check failed, keeping the photo: $error');
+        _deletePhoto(best);
+        return path;
+      }
+
+      if (check.passed) {
+        _deletePhoto(best);
+        return path;
+      }
+      if (check.score > bestScore) {
+        _deletePhoto(best);
+        best = path;
+        bestScore = check.score;
+      } else {
+        _deletePhoto(path);
+      }
+    }
+    return best;
+  }
+
+  void _deletePhoto(String? path) {
+    if (path != null && path.isNotEmpty) File(path).delete().ignore();
   }
 
   //* MARK: - Manual Capture Fallback & Timeout

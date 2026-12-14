@@ -70,6 +70,20 @@ class DetectionConfig {
   /// get that a capture happened. Default *true*.
   final bool hapticFeedback;
 
+  /// Checks each automatic photo after it is saved, and retakes it (up to 3
+  /// shots in all) when it does not show what its step asked for: eyes open
+  /// and looking straight for the far, near and blink photos, a smile for the
+  /// smile step, a turned head for the turn steps.
+  ///
+  /// The shutter fires a few hundred ms after the frame that decided it, long
+  /// enough for a blink, so without this a user who blinks a lot can end up
+  /// with closed eyes in the photo. A retake costs one more shot and happens
+  /// without the user redoing anything. When no shot passes, the best one is
+  /// kept and the flow goes on: the gesture was already proven live.
+  ///
+  /// Turn it off to hand over the first shot as is. Default *true*.
+  final bool verifyCapturedPhotos;
+
   const DetectionConfig({
     this.steps = const [],
     this.maxSecToDetect,
@@ -84,6 +98,7 @@ class DetectionConfig {
     this.smileThreshold = 0.5,
     this.mirrorFrontCamera = true,
     this.hapticFeedback = true,
+    this.verifyCapturedPhotos = true,
   }) : assert(
          nearDistanceCm > 0 && farMaxDistanceCm > nearDistanceCm,
          'farMaxDistanceCm must be greater than nearDistanceCm',

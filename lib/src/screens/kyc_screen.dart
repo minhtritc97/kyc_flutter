@@ -41,6 +41,7 @@ class _KycViewState extends State<KycView> {
   //? =========================================================
   final FaceDetectionService _faceService = FaceDetectionService();
   final CaptureController _captureController = CaptureController();
+  final PhotoVerifier _photoVerifier = PhotoVerifier();
   final CameraLensService _lensService = const CameraLensService();
   late final DetectionController _controller;
 
@@ -64,6 +65,7 @@ class _KycViewState extends State<KycView> {
     _controller = DetectionController(
       config: widget.config,
       capture: _captureController,
+      verifier: _photoVerifier,
       onFinished: _onFinished,
     );
   }
@@ -74,6 +76,7 @@ class _KycViewState extends State<KycView> {
     // re-inserted (a route moved, a GlobalKey reparented), and a closed
     // detector fails every frame after that.
     _faceService.dispose();
+    _photoVerifier.dispose();
     // Left without a result (system back, swipe-back, a pushed route
     // replacing this one): the photos already taken are not handed to anyone,
     // so they must not be left behind in the temp directory.
@@ -85,7 +88,14 @@ class _KycViewState extends State<KycView> {
   //* MARK: - Analysis
   //? =========================================================
   Future<void> _processCameraImage(AnalysisImage img) async {
-    if (_isAnalysing || _controller.phase == FacePhase.completed) return;
+    // While a photo is taken and checked, the controller ignores frames
+    // anyway: skipping their detection leaves the CPU to the capture and the
+    // photo check, which matters most on slower phones.
+    if (_isAnalysing ||
+        _controller.isCapturing ||
+        _controller.phase == FacePhase.completed) {
+      return;
+    }
     _isAnalysing = true;
     _requestLens();
     try {
@@ -140,6 +150,8 @@ class _KycViewState extends State<KycView> {
             stabilityProgress: _controller.stabilityProgress,
             overallProgress: _controller.overallProgress,
             currentLivenessStep: _controller.currentLivenessStep,
+            isCapturing: _controller.isCapturing,
+            awaitingEyesOpen: _controller.awaitingEyesOpen,
             ovalScale: _controller.ovalScale,
           ),
         ),
