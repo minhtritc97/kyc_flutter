@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.1
 
 * Photos are checked after they are saved, and retaken when they miss. The
   shutter fires a few hundred ms after the frame that decided it — long enough

@@ -27,7 +27,7 @@ Add the dependency:
 
 ```yaml
 dependencies:
-  kyc_flutter: ^0.3.0
+  kyc_flutter: ^0.3.1
 ```
 
 ### Permissions
